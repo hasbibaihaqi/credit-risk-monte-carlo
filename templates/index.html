@@ -1,0 +1,470 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TA-03 | Data-Driven Monte Carlo Credit Risk Simulator</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="{{ url_for('static', filename='css/style.css') }}" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+</head>
+<body>
+
+<!-- Header Identitas Akademik -->
+<nav class="navbar navbar-brand-custom py-3 mb-4">
+    <div class="container-fluid px-4">
+        <div>
+            <h4 class="mb-0 fw-bold">Data-Driven Monte Carlo Credit Risk Simulator</h4>
+            <small class="text-white-50">{{ student.matkul }} &bull; {{ student.prodi }} &bull; Dataset: German Credit Risk (UCI/Kaggle)</small>
+        </div>
+        <div class="text-end">
+            <div class="fw-semibold">{{ student.nama }} ({{ student.nim }})</div>
+            <span class="badge badge-seed">Seed Reproduksibilitas: {{ student.seed }}</span>
+        </div>
+    </div>
+</nav>
+
+<div class="container-fluid px-4 pb-5">
+    <!-- Navigasi Tab Utama -->
+    <ul class="nav nav-pills mb-4" id="mainTabs" role="tablist">
+        <li class="nav-item" role="presentation">
+            <button class="nav-link active fw-semibold" id="sim-tab" data-bs-toggle="pill" data-bs-target="#sim-pane" type="button" role="tab">
+                1. Simulator Interaktif & Analisis Risiko
+            </button>
+        </li>
+        <li class="nav-item ms-2" role="presentation">
+            <button class="nav-link fw-semibold" id="gallery-tab" data-bs-toggle="pill" data-bs-target="#gallery-pane" type="button" role="tab">
+                2. Galeri Hasil Riset & Grafik Notebook (9 Visualisasi)
+            </button>
+        </li>
+    </ul>
+
+    <div class="tab-content" id="mainTabsContent">
+        <!-- TAB 1: SIMULATOR INTERAKTIF -->
+        <div class="tab-pane fade show active" id="sim-pane" role="tabpanel">
+            <div class="row g-4">
+                <!-- Kolom Kiri: Panel Kendali Parameter -->
+                <div class="col-lg-3">
+                    <div class="card panel-card">
+                        <div class="card-header panel-header">Parameter Simulasi Monte Carlo</div>
+                        <div class="card-body">
+                            <div class="mb-3">
+                                <label class="form-label fw-semibold small">Preset Cepat Skenario Ekonomi</label>
+                                <div class="btn-group w-100" role="group">
+                                    <button type="button" class="btn btn-outline-success btn-sm" onclick="applyPreset(20, 35)">Optimistis</button>
+                                    <button type="button" class="btn btn-outline-primary btn-sm" onclick="applyPreset(30, 45)">Moderat</button>
+                                    <button type="button" class="btn btn-outline-danger btn-sm" onclick="applyPreset(40, 60)">Pesimistis</button>
+                                </div>
+                            </div>
+
+                            <form id="simForm">
+                                <div class="mb-3">
+                                    <label for="purpose_filter" class="form-label fw-semibold small">Segmen Tujuan Pinjaman (Kalibrasi EAD)</label>
+                                    <select class="form-select form-select-sm" id="purpose_filter" name="purpose_filter">
+                                        <option value="ALL" selected>Semua Tujuan (n = 1.000, PD = 30,0%)</option>
+                                        {% for p in calib.available_purposes %}
+                                        <option value="{{ p }}">{{ p }}</option>
+                                        {% endfor %}
+                                    </select>
+                                </div>
+
+                                <div class="mb-3">
+                                    <label for="n_loans" class="form-label fw-semibold small">Jumlah Pinjaman Baru Disetujui</label>
+                                    <input type="number" class="form-control form-control-sm" id="n_loans" value="100" min="10" max="1000" required>
+                                </div>
+
+                                <div class="mb-3">
+                                    <label for="n_simulations" class="form-label fw-semibold small">Jumlah Skenario Simulasi (Min. 5.000)</label>
+                                    <input type="number" class="form-control form-control-sm" id="n_simulations" value="10000" min="5000" max="50000" step="1000" required>
+                                </div>
+
+                                <div class="mb-3">
+                                    <label for="pd_pct" class="form-label fw-semibold small">Probability of Default / PD (%)</label>
+                                    <input type="number" class="form-control form-control-sm" id="pd_pct" value="30.0" min="1" max="95" step="0.5" required>
+                                    <div class="form-check mt-1">
+                                        <input class="form-check-input" type="checkbox" id="use_empirical_pd">
+                                        <label class="form-check-label small text-muted" for="use_empirical_pd">Otomatis ikuti PD empiris segmen</label>
+                                    </div>
+                                </div>
+
+                                <div class="mb-3">
+                                    <label for="lgd_pct" class="form-label fw-semibold small">Loss Given Default / LGD (%)</label>
+                                    <input type="number" class="form-control form-control-sm" id="lgd_pct" value="45.0" min="5" max="100" step="1" required>
+                                    <div class="form-text small">Standar Basel II IRB = 45% (Recovery 55%)</div>
+                                </div>
+
+                                <div class="mb-3">
+                                    <label for="budget_limit" class="form-label fw-semibold small">Batas Anggaran Cadangan Kerugian (DM)</label>
+                                    <input type="number" class="form-control form-control-sm" id="budget_limit" value="50000" min="1000" step="1000" required>
+                                </div>
+
+                                <div class="mb-3">
+                                    <label for="seed" class="form-label fw-semibold small">Random Seed (NIM Reproduksibilitas)</label>
+                                    <input type="number" class="form-control form-control-sm" id="seed" value="{{ student.seed }}" required>
+                                </div>
+
+                                <button type="submit" id="btnRunSim" class="btn btn-primary w-100 fw-bold">
+                                    Jalankan Simulasi Monte Carlo
+                                </button>
+                            </form>
+
+                            <hr>
+                            <div class="small text-muted" id="calibBox">
+                                <strong>Kalibrasi Aktif:</strong><br>
+                                Segmen: <span id="calSegment">{{ calib.segment_label }}</span><br>
+                                Distribusi EAD: <code>Lognormal(&mu;={{ calib.mu_log }}, &sigma;={{ calib.sigma_log }})</code><br>
+                                Validasi Analitis: <span id="calTheo">Selisih {{ initial_data.metrics.rel_error_pct }}%</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Kolom Kanan: Output KPI, Grafik & Tabel -->
+                <div class="col-lg-9">
+                    <!-- 4 KPI Utama -->
+                    <div class="row g-3 mb-4">
+                        <div class="col-md-3">
+                            <div class="card kpi-card p-3 border-start border-4 border-primary">
+                                <div class="kpi-label">Expected Loss (Rata-rata)</div>
+                                <div class="kpi-value" id="kpiExpectedLoss">{{ "{:,.2f}".format(initial_data.metrics.expected_loss) }} DM</div>
+                                <small class="text-muted" id="kpiMedian">Median: {{ "{:,.2f}".format(initial_data.metrics.median_loss) }} DM</small>
+                            </div>
+                        </div>
+                        <div class="col-md-3">
+                            <div class="card kpi-card p-3 border-start border-4 border-danger">
+                                <div class="kpi-label">Prob. Melebihi Anggaran</div>
+                                <div class="kpi-value text-danger" id="kpiProbExceed">{{ initial_data.metrics.prob_exceed_pct }}%</div>
+                                <small class="text-muted" id="kpiExceedCount">{{ "{:,}".format(initial_data.metrics.exceed_count) }} skenario defisit</small>
+                            </div>
+                        </div>
+                        <div class="col-md-3">
+                            <div class="card kpi-card p-3 border-start border-4 border-warning">
+                                <div class="kpi-label">Value at Risk (VaR 95%)</div>
+                                <div class="kpi-value" id="kpiVar95">{{ "{:,.2f}".format(initial_data.metrics.var_95) }} DM</div>
+                                <small class="text-muted" id="kpiVar99">VaR 99%: {{ "{:,.2f}".format(initial_data.metrics.var_99) }} DM</small>
+                            </div>
+                        </div>
+                        <div class="col-md-3">
+                            <div class="card kpi-card p-3 border-start border-4 border-dark">
+                                <div class="kpi-label">Expected Shortfall (CVaR 95%)</div>
+                                <div class="kpi-value" id="kpiCvar95">{{ "{:,.2f}".format(initial_data.metrics.cvar_95) }} DM</div>
+                                <small class="text-muted" id="kpiDefaults">Rata-rata Default: {{ initial_data.metrics.mean_defaults }} pinjaman</small>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Grafik Interaktif Histogram & Konvergensi -->
+                    <div class="row g-4 mb-4">
+                        <div class="col-lg-7">
+                            <div class="card panel-card h-100">
+                                <div class="card-header panel-header">Distribusi Simulasi Total Kerugian Kredit (DM)</div>
+                                <div class="card-body">
+                                    <div class="chart-wrapper">
+                                        <canvas id="lossHistChart"></canvas>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-lg-5">
+                            <div class="card panel-card h-100">
+                                <div class="card-header panel-header">Uji Konvergensi Rata-rata Kumulatif</div>
+                                <div class="card-body">
+                                    <div class="chart-wrapper">
+                                        <canvas id="convChart"></canvas>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Tabel Stress-Testing & Sensitivitas LGD -->
+                    <div class="row g-4 mb-4">
+                        <div class="col-lg-7">
+                            <div class="card panel-card h-100">
+                                <div class="card-header panel-header">Perbandingan Stress-Testing Skenario Ekonomi</div>
+                                <div class="card-body table-responsive">
+                                    <table class="table table-sm table-hover align-middle mb-0">
+                                        <thead class="table-light">
+                                            <tr>
+                                                <th>Skenario</th>
+                                                <th>PD / LGD</th>
+                                                <th class="text-end">Expected Loss</th>
+                                                <th class="text-end">VaR 95%</th>
+                                                <th class="text-end">CVaR 95%</th>
+                                                <th class="text-end">Prob > Anggaran</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody id="stressTableBody">
+                                            {% for row in initial_data.stress_table %}
+                                            <tr>
+                                                <td class="fw-semibold">{{ row.skenario }}</td>
+                                                <td>{{ row.pd_pct }}% / {{ row.lgd_pct }}%</td>
+                                                <td class="text-end">{{ "{:,.2f}".format(row.mean_loss) }}</td>
+                                                <td class="text-end">{{ "{:,.2f}".format(row.var_95) }}</td>
+                                                <td class="text-end">{{ "{:,.2f}".format(row.cvar_95) }}</td>
+                                                <td class="text-end fw-bold">{{ row.prob_exceed_pct }}%</td>
+                                            </tr>
+                                            {% endfor %}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-lg-5">
+                            <div class="card panel-card h-100">
+                                <div class="card-header panel-header">Analisis Sensitivitas LGD (20% - 80%)</div>
+                                <div class="card-body table-responsive">
+                                    <table class="table table-sm table-hover align-middle mb-0">
+                                        <thead class="table-light">
+                                            <tr>
+                                                <th>LGD</th>
+                                                <th class="text-end">Expected Loss</th>
+                                                <th class="text-end">VaR 95%</th>
+                                                <th class="text-end">Prob > Anggaran</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody id="lgdTableBody">
+                                            {% for row in initial_data.lgd_sensitivity %}
+                                            <tr>
+                                                <td class="fw-semibold">{{ row.lgd_pct }}%</td>
+                                                <td class="text-end">{{ "{:,.2f}".format(row.mean_loss) }}</td>
+                                                <td class="text-end">{{ "{:,.2f}".format(row.var_95) }}</td>
+                                                <td class="text-end">{{ row.prob_exceed_pct }}%</td>
+                                            </tr>
+                                            {% endfor %}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Tabel 10 Skenario Pertama -->
+                    <div class="card panel-card">
+                        <div class="card-header panel-header">Log 10 Skenario Pertama Hasil Simulasi Stokastik</div>
+                        <div class="card-body table-responsive">
+                            <table class="table table-sm table-striped align-middle mb-0">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th>Skenario</th>
+                                        <th class="text-end">Total Eksposur 100 Pinjaman (DM)</th>
+                                        <th class="text-center">Jumlah Default</th>
+                                        <th class="text-end">Total Eksposur Default (DM)</th>
+                                        <th class="text-end">Total Kerugian Aktual (DM)</th>
+                                        <th class="text-center">Status Anggaran</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="sampleTableBody">
+                                    {% for s in initial_data.sample_scenarios %}
+                                    <tr>
+                                        <td>#{{ s.skenario }}</td>
+                                        <td class="text-end">{{ "{:,.2f}".format(s.total_eksposur) }}</td>
+                                        <td class="text-center">{{ s.jumlah_default }}</td>
+                                        <td class="text-end">{{ "{:,.2f}".format(s.eksposur_default) }}</td>
+                                        <td class="text-end fw-bold">{{ "{:,.2f}".format(s.kerugian_aktual) }}</td>
+                                        <td class="text-center">
+                                            {% if s.melebihi_anggaran %}
+                                            <span class="badge bg-danger">Melebihi Anggaran</span>
+                                            {% else %}
+                                            <span class="badge bg-success">Aman</span>
+                                            {% endif %}
+                                        </td>
+                                    </tr>
+                                    {% endfor %}
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- TAB 2: GALERI GRAFIK NOTEBOOK -->
+        <div class="tab-pane fade" id="gallery-pane" role="tabpanel">
+            <div class="row g-4">
+                {% for fig in notebook_figures %}
+                <div class="col-md-6">
+                    <div class="card panel-card h-100">
+                        <div class="card-header panel-header">{{ fig.title }}</div>
+                        <div class="card-body">
+                            <img src="{{ url_for('static', filename=fig.file) }}" class="img-fluid fig-gallery-img mb-2" alt="{{ fig.title }}">
+                            <p class="small text-muted mb-0">{{ fig.desc }}</p>
+                        </div>
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script>
+    const INITIAL_DATA = {{ initial_data | tojson }};
+    let histChart = null;
+    let convChart = null;
+
+    function fmtNum(val) {
+        return Number(val).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+
+    function applyPreset(pdVal, lgdVal) {
+        document.getElementById('use_empirical_pd').checked = false;
+        document.getElementById('pd_pct').value = pdVal;
+        document.getElementById('lgd_pct').value = lgdVal;
+        document.getElementById('simForm').dispatchEvent(new Event('submit'));
+    }
+
+    function renderCharts(data) {
+        const budget = data.inputs.budget_limit;
+        const midpoints = data.charts.histogram.midpoints;
+        const barColors = midpoints.map(m => m > budget ? 'rgba(220, 53, 69, 0.72)' : 'rgba(43, 108, 176, 0.72)');
+
+        if (histChart) histChart.destroy();
+        histChart = new Chart(document.getElementById('lossHistChart'), {
+            type: 'bar',
+            data: {
+                labels: data.charts.histogram.labels,
+                datasets: [{
+                    label: 'Frekuensi Skenario (Biru: Aman <= Anggaran, Merah: Defisit > Anggaran)',
+                    data: data.charts.histogram.counts,
+                    backgroundColor: barColors,
+                    borderWidth: 0
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                scales: {
+                    x: { title: { display: true, text: 'Total Kerugian Portofolio (DM)' } },
+                    y: { title: { display: true, text: 'Jumlah Skenario' }, beginAtZero: true }
+                }
+            }
+        });
+
+        if (convChart) convChart.destroy();
+        convChart = new Chart(document.getElementById('convChart'), {
+            type: 'line',
+            data: {
+                labels: data.charts.convergence.labels,
+                datasets: [{
+                    label: 'Rata-rata Kumulatif Kerugian (DM)',
+                    data: data.charts.convergence.values,
+                    borderColor: '#14365d',
+                    backgroundColor: 'rgba(20, 54, 93, 0.1)',
+                    borderWidth: 2,
+                    pointRadius: 2,
+                    fill: true
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                scales: {
+                    x: { title: { display: true, text: 'Jumlah Iterasi Simulasi' } },
+                    y: { title: { display: true, text: 'Expected Loss (DM)' } }
+                }
+            }
+        });
+    }
+
+    function updateDashboard(data) {
+        const m = data.metrics;
+        const c = data.calibration;
+
+        document.getElementById('kpiExpectedLoss').textContent = `${fmtNum(m.expected_loss)} DM`;
+        document.getElementById('kpiMedian').textContent = `Median: ${fmtNum(m.median_loss)} DM`;
+        document.getElementById('kpiProbExceed').textContent = `${m.prob_exceed_pct}%`;
+        document.getElementById('kpiExceedCount').textContent = `${m.exceed_count.toLocaleString()} skenario defisit`;
+        document.getElementById('kpiVar95').textContent = `${fmtNum(m.var_95)} DM`;
+        document.getElementById('kpiVar99').textContent = `VaR 99%: ${fmtNum(m.var_99)} DM`;
+        document.getElementById('kpiCvar95').textContent = `${fmtNum(m.cvar_95)} DM`;
+        document.getElementById('kpiDefaults').textContent = `Rata-rata Default: ${m.mean_defaults} pinjaman`;
+
+        document.getElementById('calSegment').textContent = c.segment_label;
+        document.getElementById('calTheo').textContent = `Teoretis ${fmtNum(m.theoretical_expected_loss)} DM (Galat ${m.rel_error_pct}%)`;
+
+        if (document.getElementById('use_empirical_pd').checked) {
+            document.getElementById('pd_pct').value = data.inputs.pd_pct;
+        }
+
+        document.getElementById('stressTableBody').innerHTML = data.stress_table.map(r => `
+            <tr>
+                <td class="fw-semibold">${r.skenario}</td>
+                <td>${r.pd_pct}% / ${r.lgd_pct}%</td>
+                <td class="text-end">${fmtNum(r.mean_loss)}</td>
+                <td class="text-end">${fmtNum(r.var_95)}</td>
+                <td class="text-end">${fmtNum(r.cvar_95)}</td>
+                <td class="text-end fw-bold">${r.prob_exceed_pct}%</td>
+            </tr>
+        `).join('');
+
+        document.getElementById('lgdTableBody').innerHTML = data.lgd_sensitivity.map(r => `
+            <tr>
+                <td class="fw-semibold">${r.lgd_pct}%</td>
+                <td class="text-end">${fmtNum(r.mean_loss)}</td>
+                <td class="text-end">${fmtNum(r.var_95)}</td>
+                <td class="text-end">${r.prob_exceed_pct}%</td>
+            </tr>
+        `).join('');
+
+        document.getElementById('sampleTableBody').innerHTML = data.sample_scenarios.map(s => `
+            <tr>
+                <td>#${s.skenario}</td>
+                <td class="text-end">${fmtNum(s.total_eksposur)}</td>
+                <td class="text-center">${s.jumlah_default}</td>
+                <td class="text-end">${fmtNum(s.eksposur_default)}</td>
+                <td class="text-end fw-bold">${fmtNum(s.kerugian_aktual)}</td>
+                <td class="text-center">
+                    ${s.melebihi_anggaran
+                        ? '<span class="badge bg-danger">Melebihi Anggaran</span>'
+                        : '<span class="badge bg-success">Aman</span>'}
+                </td>
+            </tr>
+        `).join('');
+
+        renderCharts(data);
+    }
+
+    document.getElementById('simForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const btn = document.getElementById('btnRunSim');
+        btn.disabled = true;
+        btn.textContent = 'Menjalankan Simulasi...';
+
+        const payload = {
+            purpose_filter: document.getElementById('purpose_filter').value,
+            n_loans: parseInt(document.getElementById('n_loans').value, 10),
+            n_simulations: parseInt(document.getElementById('n_simulations').value, 10),
+            pd_pct: parseFloat(document.getElementById('pd_pct').value),
+            use_empirical_pd: document.getElementById('use_empirical_pd').checked,
+            lgd_pct: parseFloat(document.getElementById('lgd_pct').value),
+            budget_limit: parseFloat(document.getElementById('budget_limit').value),
+            seed: parseInt(document.getElementById('seed').value, 10)
+        };
+
+        try {
+            const resp = await fetch('/api/simulate', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+            const json = await resp.json();
+            if (json.status === 'success') {
+                updateDashboard(json.data);
+            } else {
+                alert('Error: ' + json.message);
+            }
+        } catch (err) {
+            alert('Gagal terhubung ke server Flask: ' + err);
+        } finally {
+            btn.disabled = false;
+            btn.textContent = 'Jalankan Simulasi Monte Carlo';
+        }
+    });
+
+    // Render grafik awal saat halaman dimuat
+    renderCharts(INITIAL_DATA);
+</script>
+</body>
+</html>

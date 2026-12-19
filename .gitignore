@@ -1,0 +1,31 @@
+# Virtual environment & cache Python
+venv/
+.venv/
+env/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Jupyter Notebook checkpoints
+.ipynb_checkpoints/
+
+# Hasil generate laporan (jangan di-push)
+reports/
+*.docx
+*.pdf
+~$*.docx
+*.tmp
+*.zip
+*.rar
+
+# Konfigurasi sensitif & log lokal
+.env
+.env.*
+*.log
+
+# File sistem & editor lokal
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
